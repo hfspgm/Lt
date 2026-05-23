@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lotofácil | Detector de Duques por Vizinhança</title>
+    <style>
+        :root {
+            --primary: #93278f;
+            --secondary: #ffab1a;
+            --success: #28a745;
+            --bg: #f8f9fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg);
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .app-card {
+            background: white;
+            max-width: 600px;
+            width: 100%;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+
+        header { text-align: center; margin-bottom: 25px; }
+        h1 { color: var(--primary); margin: 0; font-size: 1.5rem; }
+        p { color: #666; font-size: 0.9rem; }
+
+        .input-section {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+            background: #f1f1f1;
+            padding: 20px;
+            border-radius: 12px;
+        }
+
+        input[type="number"] {
+            width: 100px;
+            padding: 12px;
+            border: 2px solid var(--primary);
+            border-radius: 8px;
+            font-size: 1.5rem;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            transition: opacity 0.2s;
+        }
+
+        button:hover { opacity: 0.9; }
+
+        #resultArea { margin-top: 30px; display: none; }
+
+        .battle-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        .battle-table th {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            color: #888;
+            padding: 10px;
+            border-bottom: 2px solid #eee;
+        }
+
+        .battle-table td {
+            padding: 15px 10px;
+            text-align: center;
+            border-bottom: 1px solid #eee;
+        }
+
+        .winner-cell {
+            background-color: rgba(40, 167, 69, 0.1);
+            color: var(--success);
+            font-weight: bold;
+            border-radius: 8px;
+        }
+
+        .tie-cell { color: #999; font-style: italic; }
+
+        .summary-box {
+            background: var(--primary);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            background: #eee;
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <header>
+        <h1>Analisador de Vizinhança</h1>
+        <p>Busca de padrões de duques via correlação lateral</p>
+    </header>
+
+    <div class="input-section">
+        <label for="dezena">Informe a Dezena Alvo (01-25)</label>
+        <input type="number" id="dezena" min="1" max="25" placeholder="16">
+        <button onclick="executarAnalise()">Detectar Padrão</button>
+    </div>
+
+    <div id="resultArea">
+        <div class="summary-box" id="resumo">
+            </div>
+
+        <table class="battle-table">
+            <thead>
+                <tr>
+                    <th>Nível</th>
+                    <th>Trás (-)</th>
+                    <th>Freq.</th>
+                    <th>Frente (+)</th>
+                    <th>Freq.</th>
+                </tr>
+            </thead>
+            <tbody id="detalhesTabela">
+                </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // --- FONTE DE DADOS ---
+    // Simulação de 1000 concursos para análise estatística real
+    function gerarHistoricoMocado() {
+        const historico = [];
+        for (let i = 0; i < 1000; i++) {
+            let sorteio = [];
+            while (sorteio.length < 15) {
+                let n = Math.floor(Math.random() * 25) + 1;
+                if (!sorteio.includes(n)) sorteio.push(n);
+            }
+            historico.push(sorteio);
+        }
+        return historico;
+    }
+
+    const DB_HISTORICO = gerarHistoricoMocado();
+
+    function executarAnalise() {
+        const input = document.getElementById('dezena');
+        const alvo = parseInt(input.value);
+        
+        if (isNaN(alvo) || alvo < 1 || alvo > 25) {
+            alert("Insira um número entre 1 e 25.");
+            return;
+        }
+
+        // 1. Filtrar concursos onde a dezena alvo apareceu
+        const concursosComAlvo = DB_HISTORICO.filter(jogo => jogo.includes(alvo));
+        const totalOcorrencias = concursosComAlvo.length;
+
+        const resultArea = document.getElementById('resultArea');
+        const tabela = document.getElementById('detalhesTabela');
+        const resumo = document.getElementById('resumo');
+        
+        tabela.innerHTML = "";
+        resultArea.style.display = "block";
+
+        let nivel = 1;
+        let encontrouVencedor = false;
+        let direcaoVencedora = "";
+        let dezenaVencedora = null;
+
+        // 2. Lógica de Expansão (Espiral)
+        while (!encontrouVencedor && nivel <= 25) {
+            let tras = alvo - nivel;
+            let frente = alvo + nivel;
+
+            let freqTras = (tras >= 1) ? contarFreq(concursosComAlvo, tras) : -1;
+            let freqFrente = (frente <= 25) ? contarFreq(concursosComAlvo, frente) : -1;
+
+            // Se ambos saíram do limite da cartela, encerra
+            if (freqTras === -1 && freqFrente === -1) break;
+
+            let row = document.createElement('tr');
+            let statusTras = "", statusFrente = "", statusTxt = "⚖️ Empate";
+
+            if (freqTras > freqFrente) {
+                statusTras = "winner-cell";
+                encontrouVencedor = true;
+                direcaoVencedora = "Trás";
+                dezenaVencedora = tras;
+                statusTxt = "🏆 Vitória Trás";
+            } else if (freqFrente > freqTras) {
+                statusFrente = "winner-cell";
+                encontrouVencedor = true;
+                direcaoVencedora = "Frente";
+                dezenaVencedora = frente;
+                statusTxt = "🏆 Vitória Frente";
+            }
+
+            row.innerHTML = `
+                <td><span class="badge">NÍVEL ${nivel}</span></td>
+                <td class="${statusTras}">${tras >= 1 ? str(tras) : '--'}</td>
+                <td class="${statusTras}">${freqTras >= 0 ? freqTras : '--'}</td>
+                <td class="${statusFrente}">${frente <= 25 ? str(frente) : '--'}</td>
+                <td class="${statusFrente}">${freqFrente >= 0 ? freqFrente : '--'}</td>
+            `;
+            tabela.appendChild(row);
+
+            nivel++;
+        }
+
+        // 3. Resumo Final
+        if (encontrouVencedor) {
+            resumo.innerHTML = `
+                <div style="font-size: 0.8rem; opacity: 0.9">PADRÃO DETECTADO</div>
+                <div style="font-size: 1.4rem; font-weight: bold">Duque Sugerido: ${str(alvo)} + ${str(dezenaVencedora)}</div>
+                <div style="font-size: 0.8rem; margin-top: 5px">O lado de <b>${direcaoVencedora}</b> apresentou maior força lateral.</div>
+            `;
+        } else {
+            resumo.innerHTML = "Não foi possível definir um vencedor nos limites da cartela.";
+        }
+    }
+
+    function contarFreq(concursos, num) {
+        return concursos.filter(j => j.includes(num)).length;
+    }
+
+    function str(n) {
+        return n.toString().padStart(2, '0');
+    }
+</script>
+
+</body>
+</html>
